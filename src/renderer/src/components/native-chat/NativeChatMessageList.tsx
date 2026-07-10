@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Image as ImageIcon } from 'lucide-react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import CommentMarkdown, {
   type CommentMarkdownLinkClickHandler
 } from '@/components/sidebar/CommentMarkdown'
@@ -20,6 +21,11 @@ import { isNativeChatPastedImagePath } from './native-chat-image-paste'
 import { NativeChatToolRun } from './NativeChatToolRun'
 import { NativeChatCopyButton } from './NativeChatCopyButton'
 import { NATIVE_CHAT_STREAMING_ID } from '../../../../shared/native-chat-streaming'
+import {
+  NATIVE_CHAT_ROW_ESTIMATE_PX,
+  NATIVE_CHAT_ROW_OVERSCAN,
+  shouldVirtualizeNativeChatMessages
+} from './native-chat-virtualization'
 
 function geometryOf(el: HTMLElement): ScrollGeometry {
   return { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
@@ -271,6 +277,18 @@ export function NativeChatMessageList({
     () => foldToolMessages(orderNativeChatMessages(stripNoiseMessages(session.messages))),
     [session.messages]
   )
+  const virtualizeMessages = shouldVirtualizeNativeChatMessages(messages.length)
+  const virtualizer = useVirtualizer({
+    count: messages.length,
+    enabled: virtualizeMessages,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => NATIVE_CHAT_ROW_ESTIMATE_PX,
+    overscan: NATIVE_CHAT_ROW_OVERSCAN,
+    gap: 12,
+    // Why: transcript ids survive refreshes and streamed updates, preserving row
+    // measurement and component state as the virtual window moves.
+    getItemKey: (index) => messages[index]?.id ?? index
+  })
   const showTypingIndicator =
     isWorking && !messages.some((message) => message.id === NATIVE_CHAT_STREAMING_ID)
 
@@ -374,17 +392,46 @@ export function NativeChatMessageList({
               </button>
             </div>
           ) : null}
-          {messages.map((message) => (
-            <MessageRow
-              key={message.id}
-              message={message}
-              expandSignal={expandSignal}
-              onScrollMessageToTop={scrollMessageToTop}
-              onLinkClick={onLinkClick}
-              allowFileUriLinks={allowFileUriLinks}
-              deliveryFailed={failedDeliveryMessageIds?.has(message.id) === true}
-            />
-          ))}
+          {virtualizeMessages ? (
+            <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+              {virtualizer.getVirtualItems().map((item) => {
+                const message = messages[item.index]
+                if (message === undefined) {
+                  return null
+                }
+                return (
+                  <div
+                    key={item.key}
+                    ref={virtualizer.measureElement}
+                    data-index={item.index}
+                    className="absolute top-0 left-0 w-full"
+                    style={{ transform: `translateY(${item.start}px)` }}
+                  >
+                    <MessageRow
+                      message={message}
+                      expandSignal={expandSignal}
+                      onScrollMessageToTop={scrollMessageToTop}
+                      onLinkClick={onLinkClick}
+                      allowFileUriLinks={allowFileUriLinks}
+                      deliveryFailed={failedDeliveryMessageIds?.has(message.id) === true}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            messages.map((message) => (
+              <MessageRow
+                key={message.id}
+                message={message}
+                expandSignal={expandSignal}
+                onScrollMessageToTop={scrollMessageToTop}
+                onLinkClick={onLinkClick}
+                allowFileUriLinks={allowFileUriLinks}
+                deliveryFailed={failedDeliveryMessageIds?.has(message.id) === true}
+              />
+            ))
+          )}
           {showTypingIndicator ? <TypingIndicatorRow /> : null}
         </div>
       </div>
