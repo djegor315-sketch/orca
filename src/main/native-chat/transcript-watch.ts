@@ -18,6 +18,7 @@ import {
   decodeGrokTranscriptLine
 } from './transcript-line-decoders'
 import { decodeTranscriptStream } from './transcript-stream-lines'
+import { findTranscriptLineStart } from './transcript-reader'
 
 export type SubscribeNativeChatTranscriptArgs = ResolveSessionFileOptions & {
   agent: AgentType
@@ -41,6 +42,7 @@ export type NativeChatTranscriptSubscription = {
 // decoder is stateless per-line, so tailing reuses the same record→message
 // mapping the full reader uses.
 const DEFAULT_DEBOUNCE_MS = 40
+const INITIAL_OVERLAP_BYTES = 4 * 1024 * 1024
 
 // Why: process-wide count of live FSWatchers opened by this module. The U4 leak
 // test asserts this returns to zero after unsubscribe so a forgotten handle is
@@ -135,12 +137,14 @@ export async function subscribeNativeChatTranscript(
     return { unsubscribe: () => {} }
   }
 
-  // Why: seed the offset at 0 so the FIRST drain re-reads the whole file. This
-  // closes the read/subscribe race — a turn appended between the caller's
-  // readSession EOF and the watcher install is still emitted. Re-emitted lines
-  // collapse by deterministic id in the assembler (no dup, no drop). Subsequent
-  // drains use the incremental offset so the full re-read happens only once.
-  let offset = 0
+  // Re-read a bounded overlap to close the read/subscribe race without decoding
+  // the whole transcript. Re-emitted records collapse by id downstream.
+  const initialSize = await fileSize(filePath)
+  let offset = await findTranscriptLineStart(
+    filePath,
+    Math.max(0, initialSize - INITIAL_OVERLAP_BYTES),
+    initialSize
+  )
   let closed = false
   let reading = false
   let pendingReadRequested = false

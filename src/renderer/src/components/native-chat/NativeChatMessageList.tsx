@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Message rendering, virtualization, pagination anchors, and initial scroll positioning share one scroll container and measurement lifecycle. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Image as ImageIcon } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -291,6 +292,8 @@ export function NativeChatMessageList({
   })
   const showTypingIndicator =
     isWorking && !messages.some((message) => message.id === NATIVE_CHAT_STREAMING_ID)
+  const initialPinnedSessionRef = useRef<string | null>(null)
+  const sessionKey = `${session.agent}:${session.sessionId}`
 
   // When an older page prepends, the scroll content grows above the viewport.
   // Capture the pre-render scroll height so the layout effect can restore the
@@ -323,6 +326,32 @@ export function NativeChatMessageList({
     setStuckToBottom(true)
     setShowJump(false)
   }, [])
+
+  // A virtual transcript initially measures from scrollTop=0. Pin each newly
+  // opened session by index first, then repeat after the first measurement pass
+  // so variable-height rows cannot leave the viewport in the middle.
+  useLayoutEffect(() => {
+    if (messages.length === 0 || initialPinnedSessionRef.current === sessionKey) {
+      return
+    }
+    initialPinnedSessionRef.current = sessionKey
+    stuckToBottomRef.current = true
+    setStuckToBottom(true)
+    setShowJump(false)
+    if (virtualizeMessages) {
+      virtualizer.scrollToIndex(messages.length - 1, { align: 'end' })
+    }
+    scrollToBottom()
+
+    const frame = requestAnimationFrame(() => {
+      if (virtualizeMessages) {
+        virtualizer.measure()
+        virtualizer.scrollToIndex(messages.length - 1, { align: 'end' })
+      }
+      scrollToBottom()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [messages.length, scrollToBottom, sessionKey, virtualizeMessages, virtualizer])
 
   // Align a single message's top to the top of the scroll viewport.
   const scrollMessageToTop = useCallback((el: HTMLElement) => {

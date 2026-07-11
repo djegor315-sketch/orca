@@ -25,11 +25,8 @@ export type NativeChatReadSessionArgs = {
   transcriptPath?: string
 }
 
-// Why: render only the most recent turns so switching to chat view on a long
-// session (thousands of messages) doesn't stall on building that many message
-// components. The full transcript is still cached; only the returned slice is
-// capped. The renderer raises `limit` to page in older history; live appends
-// extend it from there.
+// Start with the newest turns so a long transcript can paint immediately. The
+// renderer raises `limit` to page older history as the user scrolls up.
 const DESKTOP_READ_WINDOW = 300
 
 function windowTranscript(result: ReadTranscriptResult, limit: number): ReadTranscriptResult {
@@ -43,8 +40,7 @@ async function readSession(args: NativeChatReadSessionArgs): Promise<ReadTranscr
   const { agent, sessionId } = args
   // Clamp to a positive window; default to the desktop window for the first page.
   const limit = args.limit && args.limit > 0 ? Math.floor(args.limit) : DESKTOP_READ_WINDOW
-  // Desktop is full-class: window by count only, no char truncation.
-  const result = await readNativeChatTranscriptCached(agent, sessionId, args.transcriptPath)
+  const result = await readNativeChatTranscriptCached(agent, sessionId, args.transcriptPath, limit)
   return windowTranscript(result, limit)
 }
 

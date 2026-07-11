@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { readNativeChatTranscript } from './transcript-reader'
+import { readNativeChatTranscript, readNativeChatTranscriptWindow } from './transcript-reader'
 
 let tempRoots: string[] = []
 
@@ -173,6 +173,30 @@ describe('readNativeChatTranscript (claude)', () => {
 })
 
 describe('readNativeChatTranscript (codex)', () => {
+  it('reads only the latest requested messages from a large transcript tail', async () => {
+    const records = Array.from({ length: 1200 }, (_, index) => ({
+      type: 'response_item',
+      timestamp: `2026-06-01T10:00:00.000Z`,
+      payload: {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'text', text: `message-${index}` }]
+      }
+    }))
+    const filePath = await writeFixture('orca-native-chat-codex-window-', records)
+
+    const result = await readNativeChatTranscriptWindow('codex', 'codex-window', 3, { filePath })
+    if (!('messages' in result)) {
+      throw new Error('expected messages')
+    }
+
+    expect(result.messages.map((message) => message.blocks[0])).toEqual([
+      { type: 'text', text: 'message-1197' },
+      { type: 'text', text: 'message-1198' },
+      { type: 'text', text: 'message-1199' }
+    ])
+  })
+
   it('maps tool calls and results to tool-call/tool-result blocks', async () => {
     const filePath = await writeFixture('orca-native-chat-codex-', [
       {

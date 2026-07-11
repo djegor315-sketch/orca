@@ -1,7 +1,11 @@
 import { stat } from 'node:fs/promises'
 import type { AgentType } from '../../shared/native-chat-types'
 import { resolveSessionFilePath } from './session-file-resolver'
-import { readNativeChatTranscript, type ReadTranscriptResult } from './transcript-reader'
+import {
+  readNativeChatTranscript,
+  readNativeChatTranscriptWindow,
+  type ReadTranscriptResult
+} from './transcript-reader'
 
 // Why: both the desktop IPC handler and the runtime RPC handler read the same
 // host-filesystem transcript, so a single process-global cache keyed by the
@@ -87,11 +91,16 @@ export async function readNativeChatTranscriptCached(
   agent: AgentType,
   sessionId: string,
   /** Hook-reported authoritative transcript path, preferred over the id glob. */
-  transcriptPath?: string
+  transcriptPath?: string,
+  /** When present, decode only this many newest messages from the file tail. */
+  limit?: number
 ): Promise<ReadTranscriptResult> {
   const filePath = await resolveSessionFilePath(agent, sessionId, { transcriptPath })
   if (!filePath) {
     return { error: `No transcript found for ${agent} session ${sessionId}` }
+  }
+  if (limit !== undefined) {
+    return readNativeChatTranscriptWindow(agent, sessionId, limit, { filePath })
   }
 
   const key = cacheKey(agent, filePath)

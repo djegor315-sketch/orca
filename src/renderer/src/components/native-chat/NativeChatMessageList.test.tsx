@@ -8,6 +8,8 @@ import type { NativeChatLiveSession } from './use-native-chat-live-session'
 import { NativeChatMessageList } from './NativeChatMessageList'
 import { NATIVE_CHAT_VIRTUALIZE_MIN_MESSAGES } from './native-chat-virtualization'
 
+const scrollToIndex = vi.fn()
+
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
     getTotalSize: () => count * 120,
@@ -17,7 +19,8 @@ vi.mock('@tanstack/react-virtual', () => ({
         key: `virtual-${index}`,
         start: index * 132
       })),
-    measureElement: vi.fn()
+    measureElement: vi.fn(),
+    scrollToIndex
   })
 }))
 
@@ -57,6 +60,7 @@ function renderMessageList(count: number): void {
 describe('NativeChatMessageList', () => {
   afterEach(() => {
     cleanup()
+    scrollToIndex.mockClear()
   })
 
   it('renders every short transcript row in natural flow', () => {
@@ -74,5 +78,13 @@ describe('NativeChatMessageList', () => {
     expect(screen.getAllByText(/^Message \d+$/)).toHaveLength(2)
     expect(document.querySelectorAll('[data-index]')).toHaveLength(2)
     expect(document.querySelector('[data-index="0"]')).toHaveClass('absolute')
+  })
+
+  it('opens a long transcript at its latest message', () => {
+    renderMessageList(NATIVE_CHAT_VIRTUALIZE_MIN_MESSAGES)
+
+    expect(scrollToIndex).toHaveBeenCalledWith(NATIVE_CHAT_VIRTUALIZE_MIN_MESSAGES - 1, {
+      align: 'end'
+    })
   })
 })

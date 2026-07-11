@@ -113,10 +113,12 @@ export const NATIVE_CHAT_METHODS: readonly RpcAnyMethod[] = [
     name: 'nativeChat.readSession',
     params: NativeChatSession,
     handler: async (params, { clientKind }) => {
+      const limit = params.limit ?? MOBILE_NATIVE_CHAT_DEFAULT_WINDOW
       const result = await readNativeChatTranscriptCached(
         params.agent,
         params.sessionId,
-        params.transcriptPath
+        params.transcriptPath,
+        limit
       )
       // Window to the conversation tail (all clients); clip blocks for mobile only.
       return 'messages' in result
