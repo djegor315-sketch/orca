@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { scanAiVaultSessions } from './session-scanner'
 import type { AiVaultScanOptions } from './session-scanner-types'
@@ -60,6 +60,35 @@ async function writeClaudeSession(args: {
   })
   const filePath = join(dir, `${args.sessionId}.jsonl`)
   await writeFile(filePath, records.map((record) => JSON.stringify(record)).join('\n'))
+  const time = new Date(args.iso)
+  await utimes(filePath, time, time)
+}
+
+async function writeCodexSession(args: {
+  codexRoot: string
+  sessionId: string
+  cwd: string
+  iso: string
+}): Promise<void> {
+  const filePath = join(args.codexRoot, '2026', '01', '01', `rollout-${args.sessionId}.jsonl`)
+  await mkdir(dirname(filePath), { recursive: true })
+  await writeFile(
+    filePath,
+    [
+      {
+        timestamp: args.iso,
+        type: 'session_meta',
+        payload: { id: args.sessionId, cwd: args.cwd }
+      },
+      {
+        timestamp: args.iso,
+        type: 'response_item',
+        payload: { type: 'message', role: 'user', content: `work in ${args.cwd}` }
+      }
+    ]
+      .map((record) => JSON.stringify(record))
+      .join('\n')
+  )
   const time = new Date(args.iso)
   await utimes(filePath, time, time)
 }
@@ -133,6 +162,44 @@ describe('scanAiVaultSessions scope inclusion', () => {
 
     const matches = result.sessions.filter((session) => session.sessionId === 'recent-in-scope')
     expect(matches).toHaveLength(1)
+  })
+
+  it('surfaces in-scope Codex sessions older than the global recency cap', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orca-ai-vault-codex-scope-'))
+    tempRoots.push(root)
+    const claudeRoot = join(root, 'claude-projects')
+    const codexRoot = join(root, 'codex-sessions')
+
+    await writeCodexSession({
+      codexRoot,
+      sessionId: 'old-codex-in-scope',
+      cwd: '/repo/app',
+      iso: '2026-01-01T00:00:00.000Z'
+    })
+    for (let index = 0; index < 4; index++) {
+      await writeCodexSession({
+        codexRoot,
+        sessionId: `recent-codex-${index}`,
+        cwd: `/other/${index}`,
+        iso: `2026-06-2${index}T00:00:00.000Z`
+      })
+    }
+
+    const withoutScope = await scanAiVaultSessions(
+      scopedScanOptions(claudeRoot, { codexSessionsDir: codexRoot, limit: 2 })
+    )
+    const withScope = await scanAiVaultSessions(
+      scopedScanOptions(claudeRoot, {
+        codexSessionsDir: codexRoot,
+        limit: 2,
+        scopePaths: ['/repo/app']
+      })
+    )
+
+    expect(withoutScope.sessions.map((session) => session.sessionId)).not.toContain(
+      'old-codex-in-scope'
+    )
+    expect(withScope.sessions.map((session) => session.sessionId)).toContain('old-codex-in-scope')
   })
 
   it('matches WSL UNC scope paths against Linux Claude cwd values', async () => {

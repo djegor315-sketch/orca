@@ -115,7 +115,7 @@ function isClaudeProjectDirInScope(projectDirName: string, scopePrefixes: Readon
   return false
 }
 
-function isCwdInsideScopePath(scopePath: string, cwd: string): boolean {
+export function isCwdInsideScopePath(scopePath: string, cwd: string): boolean {
   if (isPathInsideOrEqual(scopePath, cwd)) {
     return true
   }
