@@ -12,7 +12,10 @@ import {
   parseAgentSessionFileCached,
   type SessionParseStats
 } from './session-scanner-parse-cache'
-import { discoverInScopeClaudeFiles, isCwdInsideScopePath } from './session-scanner-scope-discovery'
+import {
+  discoverInScopeClaudeFiles,
+  discoverInScopeCodexFiles
+} from './session-scanner-scope-discovery'
 import {
   DEFAULT_CODEX_HOME_DIR,
   discoverAiVaultSessionSources
@@ -155,41 +158,43 @@ async function scanInScopeSessions(args: {
     (file): SessionFileCandidate => ({ agent: 'claude', file, codexHome: null })
   )
   const remainingScopeBudget = Math.max(SCOPE_PARSE_LIMIT - claudeCandidates.length, 0)
-  // Codex stores sessions in date buckets rather than one directory per cwd,
-  // so recover cwd by parsing the bounded candidates outside the global result.
-  const codexCandidates = args.discoveries
-    .filter((discovery) => discovery.agent === 'codex')
-    .flatMap((discovery) =>
-      discovery.files.map(
-        (file): SessionFileCandidate => ({
-          agent: 'codex',
-          file,
-          codexHome: codexHomeForSessionsDir(discovery.rootDir, DEFAULT_CODEX_HOME_DIR)
+  // Codex stores sessions in date buckets rather than one directory per cwd.
+  // Read only each small session_meta header here; fully parsing every Codex
+  // transcript before filtering made cold startup read several gigabytes.
+  const codexCandidateGroups = await Promise.all(
+    args.discoveries
+      .filter((discovery) => discovery.agent === 'codex')
+      .map(async (discovery) => {
+        const inScopeFiles = await discoverInScopeCodexFiles({
+          files: discovery.files,
+          scopePaths: args.scopePaths,
+          limit: remainingScopeBudget,
+          excludedFilePaths: args.alreadyParsedFilePaths
         })
-      )
-    )
-    .filter((candidate) => !args.alreadyParsedFilePaths.has(candidate.file.path))
+        return inScopeFiles.map(
+          (file): SessionFileCandidate => ({
+            agent: 'codex',
+            file,
+            codexHome: codexHomeForSessionsDir(discovery.rootDir, DEFAULT_CODEX_HOME_DIR)
+          })
+        )
+      })
+  )
+  const codexCandidates = codexCandidateGroups
+    .flat()
     .sort((left, right) => right.file.mtimeMs - left.file.mtimeMs)
     .slice(0, remainingScopeBudget)
   const candidates = [...claudeCandidates, ...codexCandidates]
   if (candidates.length === 0) {
     return []
   }
-  // Parse every candidate here so in-scope Codex sessions can be identified by cwd.
-  const sessions = await parseSessionCandidates({
+  return parseSessionCandidates({
     candidates,
     limit: candidates.length,
     platform: args.platform,
     executionHostId: args.executionHostId,
     issues: args.issues,
     parseStats: args.parseStats
-  })
-  return sessions.filter((session) => {
-    if (session.agent !== 'codex') {
-      return true
-    }
-    const cwd = session.cwd
-    return cwd !== null && args.scopePaths.some((scopePath) => isCwdInsideScopePath(scopePath, cwd))
   })
 }
 

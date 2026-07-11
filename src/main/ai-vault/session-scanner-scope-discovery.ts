@@ -15,6 +15,7 @@ import { errorMessage, extractString, parseJsonObject } from './session-scanner-
 // dir's cwd; cap both so a giant or cwd-less transcript can't stall the scan.
 const REPRESENTATIVE_CWD_LINE_LIMIT = 200
 const REPRESENTATIVE_FILE_LIMIT = 3
+const CODEX_METADATA_LINE_LIMIT = 20
 const CLAUDE_EXTENSIONS = new Set(['.jsonl'])
 
 // A Claude project dir encodes exactly one cwd, so a resolved cwd never
@@ -85,6 +86,34 @@ export async function discoverInScopeClaudeFiles(args: {
     }
   }
   return [...collected.values()].sort((left, right) => right.mtimeMs - left.mtimeMs)
+}
+
+/**
+ * Select Codex transcripts by reading only their session metadata header.
+ * Full transcripts can be hundreds of megabytes, while `session_meta` and its
+ * cwd are written at the start of each rollout file.
+ */
+export async function discoverInScopeCodexFiles(args: {
+  files: readonly FileWithMtime[]
+  scopePaths: readonly string[]
+  limit: number
+  excludedFilePaths: ReadonlySet<string>
+}): Promise<FileWithMtime[]> {
+  if (args.scopePaths.length === 0 || args.limit <= 0) {
+    return []
+  }
+
+  const matches: FileWithMtime[] = []
+  for (const file of args.files) {
+    if (args.excludedFilePaths.has(file.path)) {
+      continue
+    }
+    const cwd = await readCodexSessionCwd(file.path)
+    if (cwd && args.scopePaths.some((scopePath) => isCwdInsideScopePath(scopePath, cwd))) {
+      addBoundedPath(matches, args.limit, file)
+    }
+  }
+  return matches.sort((left, right) => right.mtimeMs - left.mtimeMs)
 }
 
 function claudeProjectScopePrefixes(scopePaths: readonly string[]): Set<string> {
@@ -203,6 +232,34 @@ async function readFirstCwd(filePath: string): Promise<string | null> {
   } finally {
     // readline.close() leaves the underlying stream open; destroy it so the early
     // break/catch paths don't leak a file descriptor (this runs per project dir).
+    lines.close()
+    input.destroy()
+  }
+  return null
+}
+
+async function readCodexSessionCwd(filePath: string): Promise<string | null> {
+  const input = createReadStream(filePath, { encoding: 'utf-8' })
+  const lines = createInterface({ input, crlfDelay: Infinity })
+  let read = 0
+  try {
+    for await (const line of lines) {
+      if (read++ >= CODEX_METADATA_LINE_LIMIT) {
+        break
+      }
+      const record = parseJsonObject(line)
+      if (record?.type !== 'session_meta') {
+        continue
+      }
+      const payload = record.payload
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return null
+      }
+      return extractString((payload as Record<string, unknown>).cwd)
+    }
+  } catch {
+    return null
+  } finally {
     lines.close()
     input.destroy()
   }

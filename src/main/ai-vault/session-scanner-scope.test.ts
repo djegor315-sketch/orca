@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { scanAiVaultSessions } from './session-scanner'
+import { discoverInScopeCodexFiles } from './session-scanner-scope-discovery'
 import type { AiVaultScanOptions } from './session-scanner-types'
 
 let tempRoots: string[] = []
@@ -94,6 +95,43 @@ async function writeCodexSession(args: {
 }
 
 describe('scanAiVaultSessions scope inclusion', () => {
+  it('prefilters Codex transcripts by session metadata before full parsing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'orca-ai-vault-codex-prefilter-'))
+    tempRoots.push(root)
+    const codexRoot = join(root, 'codex-sessions')
+
+    await writeCodexSession({
+      codexRoot,
+      sessionId: 'old-codex-in-scope',
+      cwd: '/repo/app',
+      iso: '2026-01-01T00:00:00.000Z'
+    })
+    await writeCodexSession({
+      codexRoot,
+      sessionId: 'recent-codex-out-of-scope',
+      cwd: '/other/repo',
+      iso: '2026-06-24T00:00:00.000Z'
+    })
+
+    const files = [
+      join(codexRoot, '2026', '01', '01', 'rollout-old-codex-in-scope.jsonl'),
+      join(codexRoot, '2026', '01', '01', 'rollout-recent-codex-out-of-scope.jsonl')
+    ].map((path, index) => ({
+      path,
+      mtimeMs: index + 1,
+      modifiedAt: new Date(index + 1).toISOString()
+    }))
+
+    const result = await discoverInScopeCodexFiles({
+      files,
+      scopePaths: ['/repo/app'],
+      limit: 10,
+      excludedFilePaths: new Set()
+    })
+
+    expect(result.map((file) => file.path)).toEqual([files[0].path])
+  })
+
   it('surfaces in-scope sessions older than the global recency cap', async () => {
     const root = await mkdtemp(join(tmpdir(), 'orca-ai-vault-scope-'))
     tempRoots.push(root)

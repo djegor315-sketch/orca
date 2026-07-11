@@ -3,7 +3,10 @@ import type { AiVaultListResult, AiVaultSession } from '../../../../shared/ai-va
 import type { ExecutionHostScope } from '../../../../shared/execution-host'
 import { useAppStore } from '@/store'
 
-const SESSION_LIMIT = 500
+// Keep the global cross-project list bounded on cold startup. The scanner adds
+// every session from the active workspace separately, so lowering this does not
+// hide older sessions for the project the user is currently viewing.
+const SESSION_LIMIT = 100
 
 // Panel entry and window refocus must show sessions started since the last
 // scan, so they bypass the main process's 15s cache — but a full scan parses
