@@ -5,6 +5,7 @@ import {
   flushTerminalOutput,
   requestTerminalBacklogRecovery
 } from '@/lib/pane-manager/pane-terminal-output-scheduler'
+import { restoreScrollStateAfterLayout } from '@/lib/pane-manager/pane-scroll'
 import { enforceTerminalCurrentScrollIntent } from '@/lib/pane-manager/terminal-scroll-intent'
 import { fitAndFocusPanes, fitPanes, focusActivePane } from './pane-helpers'
 import { scheduleTabRevealWebglAtlasRecovery } from './terminal-webgl-atlas-recovery'
@@ -55,7 +56,7 @@ export function resumeTerminalVisibility({
   // post-resume fit runs. Capture numeric viewport positions first; the
   // restore path avoids content matching so duplicate agent log lines do
   // not jump to the wrong history entry.
-  captureViewportPositions(!wasVisible)
+  const viewportPositions = captureViewportPositions(!wasVisible)
   withSuppressedScrollTracking(() => {
     if (shouldUseLightTabResume) {
       // Why: intra-worktree tab switches only toggle the overlay. Keeping
@@ -72,6 +73,12 @@ export function resumeTerminalVisibility({
       }
     } else {
       resumeTerminalVisibilityHeavy(manager, isActive)
+      for (const pane of manager.getPanes()) {
+        const scrollState = viewportPositions.get(pane.id)
+        if (scrollState) {
+          restoreScrollStateAfterLayout(pane.terminal, scrollState)
+        }
+      }
     }
     enforceTerminalViewportIntents(manager)
     if (!shouldUseLightTabResume) {
