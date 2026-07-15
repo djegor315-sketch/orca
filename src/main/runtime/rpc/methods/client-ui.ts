@@ -40,6 +40,13 @@ const WorktreeCardProperties = z
   .array(LegacyWorktreeCardProperty)
   .transform((value) => normalizeWorktreeCardProperties(value))
 const AgentActivityDisplayMode = z.enum(['compact', 'full'])
+const OrchestrationPolicySettings = z
+  .object({
+    enabled: z.boolean(),
+    baseConcurrency: z.number().int(),
+    burstConcurrency: z.number().int()
+  })
+  .strict()
 const StatusBarItem = z.enum([
   'claude',
   'codex',
@@ -151,6 +158,7 @@ const SettingsUpdate = z
       .optional(),
     experimentalNewWorktreeCardStyle: z.boolean().optional(),
     agentStatusHooksEnabled: z.boolean().optional(),
+    orchestrationPolicy: OrchestrationPolicySettings.optional(),
     defaultRepoSelection: z.array(z.string()).nullable().optional(),
     defaultLinearTeamSelection: z.array(z.string()).nullable().optional(),
     compactWorktreeCards: z.boolean().optional(),

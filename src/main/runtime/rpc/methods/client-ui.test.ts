@@ -22,6 +22,7 @@ describe('client UI RPC methods', () => {
       defaultRepoSelection: ['repo-1'],
       defaultLinearTeamSelection: ['team-1'],
       compactWorktreeCards: true,
+      orchestrationPolicy: { enabled: true, baseConcurrency: 3, burstConcurrency: 5 },
       minimaxGroupId: 'group-42',
       minimaxUsageModels: 'general,abab6.5',
       githubProjects: {
@@ -79,6 +80,7 @@ describe('client UI RPC methods', () => {
         defaultTaskViewPreset: 'my-prs',
         experimentalNewWorktreeCardStyle: true,
         compactWorktreeCards: true,
+        orchestrationPolicy: { enabled: true, baseConcurrency: 4, burstConcurrency: 6 },
         minimaxGroupId: 'group-42',
         minimaxUsageModels: 'general,abab6.5',
         defaultRepoSelection: settings.defaultRepoSelection,
@@ -95,6 +97,7 @@ describe('client UI RPC methods', () => {
       defaultTaskViewPreset: 'my-prs',
       experimentalNewWorktreeCardStyle: true,
       compactWorktreeCards: true,
+      orchestrationPolicy: { enabled: true, baseConcurrency: 4, burstConcurrency: 6 },
       minimaxGroupId: 'group-42',
       minimaxUsageModels: 'general,abab6.5',
       defaultRepoSelection: settings.defaultRepoSelection,

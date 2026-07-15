@@ -199,6 +199,7 @@ import {
   SETUP_AGENT_SEQUENCE_STARTUP_COMMAND_ENV
 } from '../../shared/setup-agent-sequencing'
 import { TASK_PROVIDERS } from '../../shared/task-providers'
+import { normalizeOrchestrationPolicy } from '../../shared/orchestration-policy'
 import { FIRST_PANE_ID } from '../../shared/pane-key'
 import { isTerminalLeafId, makePaneKey, parsePaneKey } from '../../shared/stable-pane-id'
 import { parseAppSshPtyId } from '../../shared/ssh-pty-id'
@@ -2589,6 +2590,7 @@ export class OrcaRuntimeService {
     | 'agentDefaultArgs'
     | 'agentDefaultEnv'
     | 'agentStatusHooksEnabled'
+    | 'orchestrationPolicy'
     | 'defaultTaskSource'
     | 'defaultTaskViewPreset'
     | 'visibleTaskProviders'
@@ -2611,6 +2613,7 @@ export class OrcaRuntimeService {
       agentDefaultArgs: settings.agentDefaultArgs ?? {},
       agentDefaultEnv: settings.agentDefaultEnv ?? {},
       agentStatusHooksEnabled: settings.agentStatusHooksEnabled !== false,
+      orchestrationPolicy: normalizeOrchestrationPolicy(settings.orchestrationPolicy),
       defaultTaskSource: settings.defaultTaskSource ?? 'github',
       defaultTaskViewPreset: settings.defaultTaskViewPreset ?? 'issues',
       visibleTaskProviders: settings.visibleTaskProviders ?? [...TASK_PROVIDERS],
@@ -2628,6 +2631,7 @@ export class OrcaRuntimeService {
     updates: Pick<
       Partial<GlobalSettings>,
       | 'agentStatusHooksEnabled'
+      | 'orchestrationPolicy'
       | 'defaultTuiAgent'
       | 'disabledTuiAgents'
       | 'agentDefaultArgs'
@@ -2651,6 +2655,7 @@ export class OrcaRuntimeService {
     | 'agentDefaultArgs'
     | 'agentDefaultEnv'
     | 'agentStatusHooksEnabled'
+    | 'orchestrationPolicy'
     | 'defaultTaskSource'
     | 'defaultTaskViewPreset'
     | 'visibleTaskProviders'

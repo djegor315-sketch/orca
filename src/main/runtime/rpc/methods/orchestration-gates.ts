@@ -54,7 +54,7 @@ export const ORCHESTRATION_GATE_METHODS: RpcMethod[] = [
 
       const coordinatorHandle = params.from ?? 'coordinator'
       const orchestrationPolicy = normalizeOrchestrationPolicy(
-        runtime.getSettings().orchestrationPolicy
+        runtime.getClientSettings().orchestrationPolicy
       )
       const coordinator = new Coordinator(db, runtime, {
         spec: params.spec,

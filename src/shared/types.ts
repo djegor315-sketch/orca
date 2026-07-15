@@ -2848,7 +2848,7 @@ export type GlobalSettings = {
   agentStatusHooksEnabled: boolean
   /** Cost-aware defaults for Orca-managed coordinator runs. Internal Codex
    *  child agents still inherit their parent model and effort. */
-  orchestrationPolicy: OrchestrationPolicy
+  orchestrationPolicy?: OrchestrationPolicy
   /** Why: generated tab titles are semantic but subjective, so they stay opt-in
    *  and manual renames remain the stronger user intent. */
   tabAutoGenerateTitle: boolean
