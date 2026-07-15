@@ -105,6 +105,49 @@ describe('resumeTerminalVisibility reveal repaint', () => {
     expect(restoreScrollStateAfterLayout).toHaveBeenCalledWith(terminal, state)
   })
 
+  it('restores a follow-output pane to the current bottom after a heavy reveal', async () => {
+    const { restoreScrollStateAfterLayout } = vi.mocked(
+      await import('@/lib/pane-manager/pane-scroll')
+    )
+    const terminal = {} as never
+    const state = {
+      bufferType: 'normal' as const,
+      wasAtBottom: true,
+      viewportY: 40,
+      baseY: 40
+    }
+    const manager = createManager()
+    manager.getPanes.mockReturnValue([{ id: 7, terminal }])
+    const args = resumeArgs(manager, false)
+    args.captureViewportPositions.mockReturnValue(new Map([[7, state]]))
+
+    resumeTerminalVisibility(args)
+
+    expect(restoreScrollStateAfterLayout).toHaveBeenCalledWith(terminal, state)
+  })
+
+  it('does not restore during the initial visible heavy resume', async () => {
+    const { restoreScrollStateAfterLayout } = vi.mocked(
+      await import('@/lib/pane-manager/pane-scroll')
+    )
+    const terminal = {} as never
+    const manager = createManager()
+    manager.getPanes.mockReturnValue([{ id: 7, terminal }])
+    const args = {
+      ...resumeArgs(manager, false),
+      wasVisible: true
+    }
+    args.captureViewportPositions.mockReturnValue(
+      new Map([
+        [7, { bufferType: 'normal' as const, wasAtBottom: false, viewportY: 12, baseY: 40 }]
+      ])
+    )
+
+    resumeTerminalVisibility(args)
+
+    expect(restoreScrollStateAfterLayout).not.toHaveBeenCalled()
+  })
+
   it('schedules the atlas-clearing repaint on genuine wake recovery', () => {
     const manager = createManager()
     recoverVisibleTerminalWindowWake({

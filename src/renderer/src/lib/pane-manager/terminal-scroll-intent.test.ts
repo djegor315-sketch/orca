@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { restoreScrollStateAfterLayout } from './pane-scroll'
 import {
   attachTerminalScrollIntentTracking,
   captureTerminalWriteScrollIntent,
@@ -33,6 +34,12 @@ function createTerminal({
     }),
     scrollToLine: vi.fn((line: number) => {
       terminal.buffer.active.viewportY = line
+    }),
+    scrollLines: vi.fn((delta: number) => {
+      terminal.buffer.active.viewportY = Math.max(
+        0,
+        Math.min(terminal.buffer.active.baseY, terminal.buffer.active.viewportY + delta)
+      )
     })
   }
   return terminal
@@ -124,6 +131,64 @@ describe('terminal scroll intent', () => {
 
     expect(terminal.scrollToBottom).toHaveBeenCalledTimes(1)
     expect(terminal.buffer.active.viewportY).toBe(125)
+  })
+
+  it('does not let a deferred layout restore rewind an explicit follow-output request', () => {
+    vi.useFakeTimers()
+    const frameCallbacks: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frameCallbacks.push(callback)
+      return frameCallbacks.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const terminal = createTerminal({ viewportY: 10, baseY: 100 })
+    Object.assign(terminal, { element: {} as HTMLElement })
+
+    restoreScrollStateAfterLayout(terminal as never, {
+      bufferType: 'normal',
+      wasAtBottom: false,
+      viewportY: 42,
+      baseY: 100
+    })
+    markTerminalFollowOutput(terminal)
+    terminal.scrollToBottom()
+    frameCallbacks.shift()?.(0)
+    vi.advanceTimersByTime(80)
+
+    expect(terminal.buffer.active.viewportY).toBe(100)
+    expect(terminal.scrollToLine).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let a deferred layout restore rewind a manual wheel scroll', () => {
+    vi.useFakeTimers()
+    const frameCallbacks: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frameCallbacks.push(callback)
+      return frameCallbacks.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('Element', TestElement)
+    const terminal = createTerminal({ viewportY: 10, baseY: 100 })
+    Object.assign(terminal, { element: {} as HTMLElement })
+    const host = new TestElement() as unknown as HTMLElement
+    const disposable = attachTerminalScrollIntentTracking(terminal, host)
+
+    restoreScrollStateAfterLayout(terminal as never, {
+      bufferType: 'normal',
+      wasAtBottom: false,
+      viewportY: 42,
+      baseY: 100
+    })
+    terminal.buffer.active.viewportY = 80
+    const wheelUp = new Event('wheel') as WheelEvent
+    Object.defineProperty(wheelUp, 'deltaY', { value: -10 })
+    host.dispatchEvent(wheelUp)
+    frameCallbacks.shift()?.(0)
+    vi.advanceTimersByTime(80)
+
+    expect(terminal.buffer.active.viewportY).toBe(80)
+    expect(terminal.scrollToLine).toHaveBeenCalledTimes(1)
+    disposable.dispose()
   })
 
   it('does not preserve across buffer type changes', () => {

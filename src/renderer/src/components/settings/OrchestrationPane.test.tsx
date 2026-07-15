@@ -5,11 +5,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getOrchestrationUsageExamples } from '@/lib/orchestration-usage-examples'
+import { useAppStore } from '../../store'
 import { buildOrchestrationPolicyUpdate, OrchestrationPane } from './OrchestrationPane'
 
 const INSTALL_COMMAND =
   'npx skills add https://github.com/stablyai/orca --skill orchestration --global'
 const UPDATE_COMMAND = INSTALL_COMMAND
+const originalSettings = useAppStore.getState().settings
+const originalUpdateSettings = useAppStore.getState().updateSettings
 
 const mocks = vi.hoisted(() => ({
   dialogProps: [] as Record<string, unknown>[],
@@ -134,6 +137,7 @@ describe('OrchestrationPane', () => {
     mocks.dialogProps.length = 0
     mocks.panelProps.length = 0
     mocks.skillInstalled = true
+    useAppStore.setState({ settings: originalSettings, updateSettings: originalUpdateSettings })
   })
 
   it('keeps skill setup visible after install and shows agent coverage plus examples', () => {
@@ -175,6 +179,27 @@ describe('OrchestrationPane', () => {
       )
     ).toEqual({
       orchestrationPolicy: { enabled: true, baseConcurrency: 4, burstConcurrency: 4 }
+    })
+  })
+
+  it('persists a complete default policy when balanced mode is toggled', async () => {
+    const updateSettings = vi.fn()
+    useAppStore.setState({
+      settings: {
+        ...originalSettings!,
+        orchestrationPolicy: undefined
+      },
+      updateSettings
+    })
+    const rendered = await renderPane()
+    const toggle = rendered.querySelector<HTMLButtonElement>('[role="switch"]')
+
+    await act(async () => {
+      toggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(updateSettings).toHaveBeenCalledWith({
+      orchestrationPolicy: { enabled: false, baseConcurrency: 3, burstConcurrency: 5 }
     })
   })
 

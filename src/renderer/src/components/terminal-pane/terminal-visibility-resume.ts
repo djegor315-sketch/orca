@@ -73,10 +73,12 @@ export function resumeTerminalVisibility({
       }
     } else {
       resumeTerminalVisibilityHeavy(manager, isActive)
-      for (const pane of manager.getPanes()) {
-        const scrollState = viewportPositions.get(pane.id)
-        if (scrollState) {
-          restoreScrollStateAfterLayout(pane.terminal, scrollState)
+      if (!wasVisible) {
+        for (const pane of manager.getPanes()) {
+          const scrollState = viewportPositions.get(pane.id)
+          if (scrollState) {
+            restoreScrollStateAfterLayout(pane.terminal, scrollState)
+          }
         }
       }
     }

@@ -595,7 +595,6 @@ export class Coordinator {
 export function resolveCoordinatorConcurrency({
   policy,
   readyCount,
-  dispatchedCount,
   explicitMaxConcurrent
 }: {
   policy: OrchestrationPolicy
@@ -609,5 +608,5 @@ export function resolveCoordinatorConcurrency({
   if (!policy.enabled) {
     return MAX_CONCURRENT_DEFAULT
   }
-  return readyCount + dispatchedCount >= 4 ? policy.burstConcurrency : policy.baseConcurrency
+  return readyCount >= 4 ? policy.burstConcurrency : policy.baseConcurrency
 }

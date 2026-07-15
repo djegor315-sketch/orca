@@ -1,4 +1,5 @@
-import type { IDisposable } from '@xterm/xterm'
+import type { IDisposable, Terminal } from '@xterm/xterm'
+import { cancelDeferredScrollRestore } from './pane-scroll'
 
 type TerminalScrollIntentKind = 'followOutput' | 'pinnedViewport'
 
@@ -137,10 +138,12 @@ function isTerminalScrollIntentPointerTarget(target: EventTarget | null): target
 }
 
 export function markTerminalFollowOutput(terminal: TerminalScrollIntentTarget): void {
+  cancelDeferredScrollRestore(terminal as Terminal)
   writeIntent(terminal, 'followOutput')
 }
 
 export function markTerminalPinnedViewport(terminal: TerminalScrollIntentTarget): void {
+  cancelDeferredScrollRestore(terminal as Terminal)
   writeIntent(terminal, 'pinnedViewport')
 }
 
@@ -262,6 +265,7 @@ export function attachTerminalScrollIntentTracking(
   let pointerScrollActive = false
 
   const onWheel = (event: WheelEvent): void => {
+    cancelDeferredScrollRestore(terminal as Terminal)
     if (event.deltaY < 0) {
       markTerminalPinnedViewport(terminal)
       syncTerminalScrollIntentSoon(terminal, { preservePinnedAtBottom: true })
@@ -272,6 +276,9 @@ export function attachTerminalScrollIntentTracking(
 
   const onPointerDown = (event: PointerEvent): void => {
     pointerScrollActive = isTerminalScrollIntentPointerTarget(event.target)
+    if (pointerScrollActive) {
+      cancelDeferredScrollRestore(terminal as Terminal)
+    }
   }
 
   const onPointerDone = (): void => {

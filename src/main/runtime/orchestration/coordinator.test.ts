@@ -890,7 +890,11 @@ describe('resolveCoordinatorConcurrency', () => {
 
   it('uses burst capacity for four or more candidate tasks', () => {
     expect(resolveCoordinatorConcurrency({ policy, readyCount: 5, dispatchedCount: 0 })).toBe(5)
-    expect(resolveCoordinatorConcurrency({ policy, readyCount: 1, dispatchedCount: 3 })).toBe(5)
+    expect(resolveCoordinatorConcurrency({ policy, readyCount: 4, dispatchedCount: 1 })).toBe(5)
+  })
+
+  it('does not burst when fewer than four independent tasks are ready', () => {
+    expect(resolveCoordinatorConcurrency({ policy, readyCount: 1, dispatchedCount: 3 })).toBe(3)
   })
 
   it('keeps an explicit concurrency override authoritative', () => {

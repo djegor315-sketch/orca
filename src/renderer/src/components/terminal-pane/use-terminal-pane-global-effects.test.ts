@@ -774,7 +774,8 @@ describe('useTerminalPaneGlobalEffects', () => {
 
     expect(mocks.captureScrollState).toHaveBeenCalledTimes(2)
     expect(manager.suspendRendering).toHaveBeenCalledTimes(1)
-    expect(mocks.restoreScrollStateAfterLayout).not.toHaveBeenCalled()
+    expect(mocks.restoreScrollStateAfterLayout).toHaveBeenCalledTimes(1)
+    expect(mocks.restoreScrollStateAfterLayout).toHaveBeenCalledWith(terminalA, preHideState)
     expect(mocks.enforceTerminalCurrentScrollIntent).toHaveBeenLastCalledWith(terminalA)
   })
 
