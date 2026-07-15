@@ -5,6 +5,7 @@ import {
   Coordinator,
   DISPATCH_STALE_THRESHOLD,
   parseAllowStaleBaseFromSpec,
+  resolveCoordinatorConcurrency,
   type CoordinatorRuntime
 } from './coordinator'
 
@@ -877,5 +878,29 @@ allow-stale-base: truthy`
     expect(allowStale).toBe(true)
     expect(strippedSpec).toBe('line 1\n')
     expect(strippedSpec.endsWith('allow-stale-base: true')).toBe(false)
+  })
+})
+
+describe('resolveCoordinatorConcurrency', () => {
+  const policy = { enabled: true, baseConcurrency: 3, burstConcurrency: 5 }
+
+  it('uses the balanced base limit for three candidate tasks', () => {
+    expect(resolveCoordinatorConcurrency({ policy, readyCount: 3, dispatchedCount: 0 })).toBe(3)
+  })
+
+  it('uses burst capacity for four or more candidate tasks', () => {
+    expect(resolveCoordinatorConcurrency({ policy, readyCount: 5, dispatchedCount: 0 })).toBe(5)
+    expect(resolveCoordinatorConcurrency({ policy, readyCount: 1, dispatchedCount: 3 })).toBe(5)
+  })
+
+  it('keeps an explicit concurrency override authoritative', () => {
+    expect(
+      resolveCoordinatorConcurrency({
+        policy,
+        readyCount: 5,
+        dispatchedCount: 0,
+        explicitMaxConcurrent: 2
+      })
+    ).toBe(2)
   })
 })

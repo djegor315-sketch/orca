@@ -1,6 +1,8 @@
 /* eslint-disable max-lines -- Why: the coordinator keeps message processing, task dispatch, gate handling, escalation, and convergence checking in one class so the polling loop can make atomic decisions across all these concerns without split-brain behavior. */
 import type { OrchestrationDb } from './db'
 import type { MessageRow, TaskRow, CoordinatorStatus } from './types'
+import type { OrchestrationPolicy } from '../../../shared/types'
+import { normalizeOrchestrationPolicy } from '../../../shared/orchestration-policy'
 import { buildDispatchPreamble } from './preamble'
 import { reconcileLifecycleMessage } from './lifecycle-reconciliation'
 
@@ -66,6 +68,7 @@ export type CoordinatorOptions = {
   coordinatorHandle: string
   pollIntervalMs?: number
   maxConcurrent?: number
+  orchestrationPolicy?: Partial<OrchestrationPolicy>
   worktree?: string
   onLog?: (msg: string) => void
 }
@@ -93,9 +96,13 @@ export class Coordinator {
   private runtime: CoordinatorRuntime
   private state: CoordinatorState
   private stopped = false
-  private opts: Required<Omit<CoordinatorOptions, 'onLog' | 'worktree'>> & {
+  private opts: Required<
+    Omit<CoordinatorOptions, 'onLog' | 'worktree' | 'maxConcurrent' | 'orchestrationPolicy'>
+  > & {
     onLog: (msg: string) => void
     worktree?: string
+    maxConcurrent?: number
+    orchestrationPolicy: OrchestrationPolicy
   }
 
   constructor(db: OrchestrationDb, runtime: CoordinatorRuntime, options: CoordinatorOptions) {
@@ -105,7 +112,8 @@ export class Coordinator {
       spec: options.spec,
       coordinatorHandle: options.coordinatorHandle,
       pollIntervalMs: options.pollIntervalMs ?? DEFAULT_POLL_MS,
-      maxConcurrent: options.maxConcurrent ?? MAX_CONCURRENT_DEFAULT,
+      maxConcurrent: options.maxConcurrent,
+      orchestrationPolicy: normalizeOrchestrationPolicy(options.orchestrationPolicy),
       worktree: options.worktree,
       onLog: options.onLog ?? (() => {})
     }
@@ -381,7 +389,13 @@ export class Coordinator {
 
     // Why: count currently dispatched tasks to enforce concurrency limit.
     const dispatched = this.db.listTasks({ status: 'dispatched' })
-    let slotsAvailable = this.opts.maxConcurrent - dispatched.length
+    const maxConcurrent = resolveCoordinatorConcurrency({
+      policy: this.opts.orchestrationPolicy,
+      readyCount: readyTasks.length,
+      dispatchedCount: dispatched.length,
+      explicitMaxConcurrent: this.opts.maxConcurrent
+    })
+    let slotsAvailable = maxConcurrent - dispatched.length
     if (slotsAvailable <= 0) {
       return
     }
@@ -477,6 +491,7 @@ export class Coordinator {
       // part of its instructions).
       taskSpec: strippedSpec,
       coordinatorHandle: this.opts.coordinatorHandle,
+      orchestrationPolicy: this.opts.orchestrationPolicy,
       devMode: process.env.ORCA_USER_DATA_PATH?.includes('orca-dev'),
       // Why (§3.2): drift section fires only when behind > 0. The preamble
       // builder gates on this itself; passing the object unconditionally lets
@@ -575,4 +590,24 @@ export class Coordinator {
       setTimeout(resolve, ms)
     })
   }
+}
+
+export function resolveCoordinatorConcurrency({
+  policy,
+  readyCount,
+  dispatchedCount,
+  explicitMaxConcurrent
+}: {
+  policy: OrchestrationPolicy
+  readyCount: number
+  dispatchedCount: number
+  explicitMaxConcurrent?: number
+}): number {
+  if (explicitMaxConcurrent !== undefined) {
+    return explicitMaxConcurrent
+  }
+  if (!policy.enabled) {
+    return MAX_CONCURRENT_DEFAULT
+  }
+  return readyCount + dispatchedCount >= 4 ? policy.burstConcurrency : policy.baseConcurrency
 }

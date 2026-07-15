@@ -3,6 +3,7 @@ import { defineMethod, type RpcMethod } from '../core'
 import { OptionalFiniteNumber, OptionalString, requiredString } from '../schemas'
 import type { GateStatus } from '../../orchestration/db'
 import { Coordinator } from '../../orchestration/coordinator'
+import { normalizeOrchestrationPolicy } from '../../../../shared/orchestration-policy'
 
 // Why: the coordinator instance is stored at module scope so orchestration.runStop
 // can signal it to halt. Only one coordinator can run at a time (enforced by
@@ -52,11 +53,15 @@ export const ORCHESTRATION_GATE_METHODS: RpcMethod[] = [
       }
 
       const coordinatorHandle = params.from ?? 'coordinator'
+      const orchestrationPolicy = normalizeOrchestrationPolicy(
+        runtime.getSettings().orchestrationPolicy
+      )
       const coordinator = new Coordinator(db, runtime, {
         spec: params.spec,
         coordinatorHandle,
         pollIntervalMs: params.pollIntervalMs,
         maxConcurrent: params.maxConcurrent,
+        orchestrationPolicy,
         worktree: params.worktree
       })
 

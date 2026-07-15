@@ -138,6 +138,32 @@ describe('buildDispatchPreamble', () => {
     expect(result).toContain('refactor the auth module')
   })
 
+  it('includes bounded balanced execution guidance when enabled', () => {
+    const result = buildDispatchPreamble(
+      baseParams({
+        orchestrationPolicy: { enabled: true, baseConcurrency: 3, burstConcurrency: 5 }
+      })
+    )
+
+    expect(result).toContain('=== BALANCED EXECUTION POLICY ===')
+    expect(result).toContain('Routine work uses High effort')
+    expect(result).toContain('one XHigh final reviewer')
+    expect(result).toContain('Never select Ultra or fast mode automatically')
+    expect(result).toContain('3 active workers')
+    expect(result).toContain('up to 5')
+    expect(result).toMatch(/concrete\s+unresolved defect/)
+  })
+
+  it('omits balanced execution guidance when disabled', () => {
+    const result = buildDispatchPreamble(
+      baseParams({
+        orchestrationPolicy: { enabled: false, baseConcurrency: 3, burstConcurrency: 5 }
+      })
+    )
+
+    expect(result).not.toContain('=== BALANCED EXECUTION POLICY ===')
+  })
+
   it('uses orca CLI by default when devMode is not set', () => {
     const result = buildDispatchPreamble(baseParams())
     expect(result).toContain('orca orchestration send')

@@ -1,3 +1,5 @@
+import type { OrchestrationPolicy } from '../../../shared/types'
+
 export type PreambleParams = {
   taskId: string
   // Why: completion and heartbeat payloads attribute activity to a specific
@@ -24,6 +26,7 @@ export type PreambleParams = {
   // Why: prompt-returning agents should idle after worker_done, while bare
   // shells have no agent prompt for Orca to reuse.
   workerKind?: 'prompt-returning-agent' | 'bare-shell'
+  orchestrationPolicy?: OrchestrationPolicy
 }
 
 // Why: 5 minutes is frequent enough that the coordinator's stale-heartbeat
@@ -126,11 +129,28 @@ ${postDoneInstructions}`
   // of discovering it via stale line numbers in artifacts later.
   const drift =
     params.baseDrift && params.baseDrift.behind > 0 ? buildDriftSection(params.baseDrift) : ''
+  const balancedPolicy = params.orchestrationPolicy?.enabled
+    ? buildBalancedExecutionPolicy(params.orchestrationPolicy)
+    : ''
 
-  return `${header}${drift}
+  return `${header}${balancedPolicy}${drift}
 
 === TASK ===
 ${params.taskSpec}`
+}
+
+function buildBalancedExecutionPolicy(policy: OrchestrationPolicy): string {
+  return `
+
+=== BALANCED EXECUTION POLICY ===
+
+Routine work uses High effort. Use at most one XHigh final reviewer, and only
+when difficult verification is justified. Never select Ultra or fast mode automatically.
+Keep normal fan-out within ${policy.baseConcurrency} active workers;
+use up to ${policy.burstConcurrency} only for genuinely independent tasks. Do not
+start another review round unless the previous reviewer reported a concrete
+unresolved defect. Internal Codex child agents inherit their parent model and
+effort, so reduce fan-out before increasing reasoning depth.`
 }
 
 function buildPostWorkerDoneInstructions({
