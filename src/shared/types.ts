@@ -2478,6 +2478,12 @@ export type HostSettingOverrides = {
   defaultWorktreeLocation?: string
 }
 
+export type OrchestrationPolicy = {
+  enabled: boolean
+  baseConcurrency: number
+  burstConcurrency: number
+}
+
 export type GlobalSettings = {
   workspaceDir: string
   /** Per-host overrides keyed by ExecutionHostId. Effective value for a
@@ -2840,6 +2846,9 @@ export type GlobalSettings = {
   /** Why: disabling must persist so startup does not reinstall global agent
    *  hook entries right after the user removes them from Settings or CLI. */
   agentStatusHooksEnabled: boolean
+  /** Cost-aware defaults for Orca-managed coordinator runs. Internal Codex
+   *  child agents still inherit their parent model and effort. */
+  orchestrationPolicy: OrchestrationPolicy
   /** Why: generated tab titles are semantic but subjective, so they stay opt-in
    *  and manual renames remain the stronger user intent. */
   tabAutoGenerateTitle: boolean
