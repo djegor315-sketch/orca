@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getOrchestrationUsageExamples } from '@/lib/orchestration-usage-examples'
-import { OrchestrationPane } from './OrchestrationPane'
+import { buildOrchestrationPolicyUpdate, OrchestrationPane } from './OrchestrationPane'
 
 const INSTALL_COMMAND =
   'npx skills add https://github.com/stablyai/orca --skill orchestration --global'
@@ -156,6 +156,26 @@ describe('OrchestrationPane', () => {
     }
     expect(markup).toMatch(/<button\b[^>]*>[\s\S]*?Update[\s\S]*?<\/button>/)
     expect(markup).toContain('Re-check')
+  })
+
+  it('shows balanced orchestration controls', () => {
+    const markup = renderToStaticMarkup(<OrchestrationPane />)
+
+    expect(markup).toContain('Balanced orchestration')
+    expect(markup).toContain('Base workers')
+    expect(markup).toContain('Burst limit')
+    expect(markup).toContain('Internal Codex agents inherit')
+  })
+
+  it('builds a normalized complete policy update', () => {
+    expect(
+      buildOrchestrationPolicyUpdate(
+        { enabled: true, baseConcurrency: 3, burstConcurrency: 5 },
+        { baseConcurrency: 4, burstConcurrency: 2 }
+      )
+    ).toEqual({
+      orchestrationPolicy: { enabled: true, baseConcurrency: 4, burstConcurrency: 4 }
+    })
   })
 
   it('passes update commands to the main panel without an installed manual-copy path', async () => {

@@ -66,6 +66,10 @@ export const getOrchestrationPaneSearchEntries = createLocalizedCatalog(() => [
       ...translateSearchKeyword(
         'auto.components.settings.orchestration.search.f5d39af41e',
         'child agents'
+      ),
+      ...translateSearchKeyword(
+        'auto.components.settings.orchestration.search.balanced',
+        'balanced workers concurrency burst effort tokens'
       )
     ]
   }

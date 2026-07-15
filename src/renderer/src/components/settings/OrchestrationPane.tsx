@@ -29,6 +29,10 @@ import { OrchestrationSkillAgentCoverage } from './OrchestrationSkillAgentCovera
 import { OrchestrationExampleDialog } from './OrchestrationExamplesDialog'
 import { OrchestrationSkillPromptDialog } from './OrchestrationSkillPromptDialog'
 import { translate } from '@/i18n/i18n'
+import type { GlobalSettings, OrchestrationPolicy } from '../../../../shared/types'
+import { normalizeOrchestrationPolicy } from '../../../../shared/orchestration-policy'
+import { Label } from '../ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 
 const EXAMPLE_ICONS = {
   handoff: ArrowRightLeft,
@@ -38,8 +42,20 @@ const EXAMPLE_ICONS = {
   'child-worktrees': Workflow
 } as const
 
+export function buildOrchestrationPolicyUpdate(
+  current: OrchestrationPolicy,
+  updates: Partial<OrchestrationPolicy>
+): Pick<GlobalSettings, 'orchestrationPolicy'> {
+  return {
+    orchestrationPolicy: normalizeOrchestrationPolicy({ ...current, ...updates })
+  }
+}
+
 export function OrchestrationPane(): React.JSX.Element {
   const searchQuery = useAppStore((s) => s.settingsSearchQuery)
+  const settings = useAppStore((s) => s.settings)
+  const updateSettings = useAppStore((s) => s.updateSettings)
+  const orchestrationPolicy = normalizeOrchestrationPolicy(settings?.orchestrationPolicy)
   const showOrchestration = matchesSettingsSearch(searchQuery, getOrchestrationPaneSearchEntries())
   const [selectedExampleId, setSelectedExampleId] = useState<string | null>(null)
   const [skillPromptOpen, setSkillPromptOpen] = useState(false)
@@ -157,6 +173,102 @@ export function OrchestrationPane(): React.JSX.Element {
         open={skillPromptOpen}
         onOpenChange={setSkillPromptOpen}
       />
+
+      <div className="space-y-4 border-t border-border/60 pt-6">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <Label>Balanced orchestration</Label>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Bounds routine parallel work without reducing the quality of difficult final checks.
+              Internal Codex agents inherit their parent model and effort.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="Balanced orchestration"
+            aria-checked={orchestrationPolicy.enabled}
+            onClick={() =>
+              updateSettings(
+                buildOrchestrationPolicyUpdate(orchestrationPolicy, {
+                  enabled: !orchestrationPolicy.enabled
+                })
+              )
+            }
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors ${
+              orchestrationPolicy.enabled ? 'bg-foreground' : 'bg-muted-foreground/30'
+            } outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50`}
+          >
+            <span
+              className={`pointer-events-none block size-3.5 rounded-full bg-background shadow-sm transition-transform ${
+                orchestrationPolicy.enabled ? 'translate-x-4' : 'translate-x-0.5'
+              }`}
+            />
+          </button>
+        </div>
+
+        {orchestrationPolicy.enabled ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="orchestration-base-workers">Base workers</Label>
+              <Select
+                value={String(orchestrationPolicy.baseConcurrency)}
+                onValueChange={(value) =>
+                  updateSettings(
+                    buildOrchestrationPolicyUpdate(orchestrationPolicy, {
+                      baseConcurrency: Number(value)
+                    })
+                  )
+                }
+              >
+                <SelectTrigger id="orchestration-base-workers" size="sm" className="w-full">
+                  <SelectValue placeholder={`${orchestrationPolicy.baseConcurrency} workers`} />
+                </SelectTrigger>
+                <SelectContent>
+                  {[1, 2, 3, 4, 5].map((count) => (
+                    <SelectItem key={count} value={String(count)}>
+                      {count} workers
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Normal active-worker limit.</p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="orchestration-burst-workers">Burst limit</Label>
+              <Select
+                value={String(orchestrationPolicy.burstConcurrency)}
+                onValueChange={(value) =>
+                  updateSettings(
+                    buildOrchestrationPolicyUpdate(orchestrationPolicy, {
+                      burstConcurrency: Number(value)
+                    })
+                  )
+                }
+              >
+                <SelectTrigger id="orchestration-burst-workers" size="sm" className="w-full">
+                  <SelectValue placeholder={`${orchestrationPolicy.burstConcurrency} workers`} />
+                </SelectTrigger>
+                <SelectContent>
+                  {[3, 4, 5, 6].map((count) => (
+                    <SelectItem
+                      key={count}
+                      value={String(count)}
+                      disabled={count < orchestrationPolicy.baseConcurrency}
+                    >
+                      {count} workers
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Used only when at least four independent tasks are ready.
+              </p>
+            </div>
+          </div>
+        ) : null}
+      </div>
 
       <div className="space-y-4 border-t border-border/60 pt-6">
         <div className="space-y-3">
