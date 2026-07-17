@@ -20,6 +20,10 @@ const MAX_CACHE_ENTRIES = 4096
 
 const NEWLINE_BYTE = 0x0a
 const CARRIAGE_RETURN_BYTE = 0x0d
+const CODEX_BOUNDED_COLD_READ_THRESHOLD_BYTES = 16 * 1024 * 1024,
+  CODEX_BOUNDED_COLD_TAIL_BYTES = 2 * 1024 * 1024,
+  CODEX_BOUNDED_COLD_HEAD_BYTES = 1024 * 1024,
+  JSONL_HEAD_READ_CHUNK_BYTES = 64 * 1024
 
 type ResumePoint = {
   state: ResumableSessionParseState
@@ -201,11 +205,21 @@ async function parseResumableCandidate(args: {
     }
   }
 
-  const readResult = await consumeCompleteJsonlLines({
-    path: file.path,
-    start: startOffset,
-    onLine: (line) => state.consumeLine(line)
-  })
+  const readResult =
+    !canResume &&
+    args.candidate.agent === 'codex' &&
+    typeof file.sizeBytes === 'number' &&
+    file.sizeBytes > CODEX_BOUNDED_COLD_READ_THRESHOLD_BYTES
+      ? await consumeBoundedCodexColdJsonl({
+          path: file.path,
+          sizeBytes: file.sizeBytes,
+          onLine: (line) => state.consumeLine(line)
+        })
+      : await consumeCompleteJsonlLines({
+          path: file.path,
+          start: startOffset,
+          onLine: (line) => state.consumeLine(line)
+        })
   if (args.stats) {
     args.stats.bytesRead += readResult.bytesRead
   }
@@ -252,17 +266,78 @@ type JsonlReadResult = {
   bytesRead: number
 }
 
+async function consumeBoundedCodexColdJsonl(args: {
+  path: string
+  sizeBytes: number
+  onLine: (line: string) => void
+}): Promise<JsonlReadResult> {
+  const head = await readFirstCompleteJsonlLine(args.path)
+  if (!head) {
+    return consumeCompleteJsonlLines({ path: args.path, start: 0, onLine: args.onLine })
+  }
+  args.onLine(head.line)
+
+  const tailStart = Math.max(head.consumedThrough, args.sizeBytes - CODEX_BOUNDED_COLD_TAIL_BYTES)
+  const startsAtBoundary =
+    tailStart === head.consumedThrough || (await endsWithNewlineAt(args.path, tailStart))
+  const tail = await consumeCompleteJsonlLines({
+    path: args.path,
+    start: tailStart,
+    skipInitialPartialLine: !startsAtBoundary,
+    onLine: args.onLine
+  })
+  return { ...tail, bytesRead: head.bytesRead + tail.bytesRead }
+}
+
+async function readFirstCompleteJsonlLine(
+  path: string
+): Promise<{ line: string; consumedThrough: number; bytesRead: number } | null> {
+  const handle = await open(path, 'r')
+  try {
+    let collected = Buffer.alloc(0)
+    let bytesReadTotal = 0
+    while (bytesReadTotal < CODEX_BOUNDED_COLD_HEAD_BYTES) {
+      const remaining = CODEX_BOUNDED_COLD_HEAD_BYTES - bytesReadTotal
+      const buffer = Buffer.alloc(Math.min(JSONL_HEAD_READ_CHUNK_BYTES, remaining))
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, bytesReadTotal)
+      if (bytesRead === 0) {
+        return null
+      }
+      bytesReadTotal += bytesRead
+      collected = Buffer.concat([collected, buffer.subarray(0, bytesRead)])
+      const newlineIndex = collected.indexOf(NEWLINE_BYTE)
+      if (newlineIndex === -1) {
+        continue
+      }
+      let lineEnd = newlineIndex
+      if (lineEnd > 0 && collected[lineEnd - 1] === CARRIAGE_RETURN_BYTE) {
+        lineEnd--
+      }
+      return {
+        line: collected.toString('utf-8', 0, lineEnd),
+        consumedThrough: newlineIndex + 1,
+        bytesRead: bytesReadTotal
+      }
+    }
+    return null
+  } finally {
+    await handle.close()
+  }
+}
+
 // Byte-accurate replacement for readline: offsets must count bytes (not
 // UTF-8-decoded characters) so a resumed read starts exactly where the last
 // complete line ended.
 async function consumeCompleteJsonlLines(args: {
   path: string
   start: number
+  skipInitialPartialLine?: boolean
   onLine: (line: string) => void
 }): Promise<JsonlReadResult> {
   let consumedThrough = args.start
   let bytesRead = 0
   let remainder: Buffer | null = null
+  let skipInitialPartialLine = args.skipInitialPartialLine === true
 
   const stream = createReadStream(args.path, { start: args.start })
   for await (const chunk of stream as AsyncIterable<Buffer>) {
@@ -275,7 +350,11 @@ async function consumeCompleteJsonlLines(args: {
       if (lineEnd > lineStart && data[lineEnd - 1] === CARRIAGE_RETURN_BYTE) {
         lineEnd--
       }
-      args.onLine(data.toString('utf-8', lineStart, lineEnd))
+      if (skipInitialPartialLine) {
+        skipInitialPartialLine = false
+      } else {
+        args.onLine(data.toString('utf-8', lineStart, lineEnd))
+      }
       lineStart = newlineIndex + 1
       newlineIndex = data.indexOf(NEWLINE_BYTE, lineStart)
     }

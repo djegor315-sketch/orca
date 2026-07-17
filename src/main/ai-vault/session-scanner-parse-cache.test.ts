@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -72,6 +72,20 @@ async function freshParse(path: string) {
 async function cachedParse(path: string) {
   const candidate = await claudeCandidate(path)
   return parseAgentSessionFileCached(candidate, process.platform)
+}
+
+async function codexCandidate(path: string): Promise<SessionFileCandidate> {
+  const fileStat = await stat(path)
+  return {
+    agent: 'codex',
+    file: {
+      path,
+      mtimeMs: fileStat.mtimeMs,
+      modifiedAt: fileStat.mtime.toISOString(),
+      sizeBytes: fileStat.size
+    },
+    codexHome: null
+  }
 }
 
 describe('parseAgentSessionFileCached', () => {
@@ -245,5 +259,72 @@ describe('parseAgentSessionFileCached', () => {
     expect(second).toBe(first)
     expect(stats.fullParses).toBe(1)
     expect(stats.reused).toBe(1)
+  })
+
+  it('bounds the cold read of an oversized Codex transcript while preserving its head and tail', async () => {
+    const root = await makeTempDir()
+    const path = join(
+      root,
+      'rollout-2026-07-16T09-00-00-019f7000-1111-7222-8333-444444444444.jsonl'
+    )
+    await writeFile(
+      path,
+      `${JSON.stringify({
+        timestamp: '2026-07-16T04:00:00.000Z',
+        type: 'session_meta',
+        payload: {
+          id: '019f7000-1111-7222-8333-444444444444',
+          cwd: 'C:\\repo\\large',
+          title: 'Large cold session',
+          thread_source: 'user'
+        }
+      })}\n`
+    )
+    const handle = await open(path, 'r+')
+    await handle.truncate(40 * 1024 * 1024)
+    await handle.close()
+    await appendFile(
+      path,
+      `\n${JSON.stringify({
+        timestamp: '2026-07-16T04:30:00.000Z',
+        type: 'event_msg',
+        payload: { type: 'agent_message', message: 'Newest answer from the tail' }
+      })}\n${JSON.stringify({
+        timestamp: '2026-07-16T04:30:01.000Z',
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: {
+            total_token_usage: {
+              input_tokens: 1200,
+              cached_input_tokens: 800,
+              output_tokens: 300,
+              reasoning_output_tokens: 100,
+              total_tokens: 1500
+            }
+          },
+          model: 'gpt-5.6-codex'
+        }
+      })}\n`
+    )
+
+    const stats = createSessionParseStats()
+    const session = await parseAgentSessionFileCached(
+      await codexCandidate(path),
+      process.platform,
+      stats
+    )
+    const fileSize = (await stat(path)).size
+
+    expect(session).toMatchObject({
+      cwd: 'C:\\repo\\large',
+      title: 'Large cold session',
+      model: 'gpt-5.6-codex',
+      totalTokens: 1500
+    })
+    expect(
+      session?.previewMessages.some((message) => message.text === 'Newest answer from the tail')
+    ).toBe(true)
+    expect(stats.bytesRead).toBeLessThan(fileSize / 10)
   })
 })
